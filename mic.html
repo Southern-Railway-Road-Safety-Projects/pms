@@ -25,6 +25,10 @@
   .row .primary{background:#2a5694;color:#fff;border-color:#2a5694;font-weight:600}
   .hint{font-size:12px;color:#7a8597;margin-top:8px}
   kbd{border:1px solid #cfd8e5;border-bottom-width:2px;border-radius:5px;padding:0 5px;background:#fff;font-family:inherit;font-weight:600}
+  /* 3.2.6 live strip: only the sentence being spoken; words go straight into the app's box */
+  body.live .top{padding:6px 10px}body.live main{padding:6px 10px}body.live .langs{margin-bottom:4px}body.live .langs button{padding:1px 7px;font-size:12px}
+  body.live #txt,body.live .row,body.live .hint{display:none}body.live .mic{width:44px;height:44px;font-size:20px;margin:0 8px 0 0;float:left}
+  body.live #st{text-align:left;min-height:16px;font-size:12px}body.live #heard{text-align:left;font-size:14px;color:#1d2533;font-style:normal;min-height:18px}
 </style>
 </head>
 <body>
@@ -41,7 +45,9 @@
 <script>
 (function () {
   var q = new URLSearchParams(location.search), lang = q.get('lang') || 'en-IN', key = q.get('key') || '';
-  var R = window.SpeechRecognition || window.webkitSpeechRecognition, rec = null, on = false, sent = false;
+  var R = window.SpeechRecognition || window.webkitSpeechRecognition, rec = null, on = false, sent = false, live = q.get('live') === '1';
+  if (live) { document.body.classList.add('live'); try { window.resizeTo(440, 180); window.moveTo(Math.max(0, screen.availWidth - 470), Math.max(0, screen.availHeight - 230)); } catch (e) { } }
+  function post(m) { try { if (window.opener) window.opener.postMessage(m, '*'); } catch (e) { } }
   var LANGS = [['en-IN', 'English'], ['ta-IN', 'தமிழ்'], ['hi-IN', 'हिन्दी'], ['te-IN', 'తెలుగు'], ['ml-IN', 'മലയാളം'], ['kn-IN', 'ಕನ್ನಡ']];
   var $ = function (id) { return document.getElementById(id); };
   if (q.get('for')) $('for').textContent = '→ ' + q.get('for');
@@ -58,8 +64,9 @@
     rec.onresult = function (ev) {
       var fin = '', tmp = '';
       for (var i = ev.resultIndex; i < ev.results.length; i++) { var t = ev.results[i][0].transcript; if (ev.results[i].isFinal) fin += t; else tmp += t; }
-      if (fin) { var v = $('txt').value; $('txt').value = v + (v && !/\s$/.test(v) ? ' ' : '') + fin.trim(); }
+      if (fin) { var v = $('txt').value; $('txt').value = v + (v && !/\s$/.test(v) ? ' ' : '') + fin.trim(); if (live) post({ tm: 'dictation-live', final: true, text: fin.trim(), lang: lang }); }
       $('heard').textContent = tmp ? '“' + tmp + '”' : '';
+      if (live) post({ tm: 'dictation-live', final: false, text: tmp, lang: lang });
     };
     rec.onerror = function (ev) {
       var c = ev.error;
@@ -69,13 +76,13 @@
       else if (c === 'network') status('Voice typing needs the internet.', true);
       else if (c !== 'aborted') status('Stopped (' + c + ').', true);
     };
-    rec.onend = function () { on = false; ui(); if (!$('st').className) status('Paused. Press 🎤 to speak more.'); };
+    rec.onend = function () { on = false; ui(); if (live && !sent && !$('st').className) { try { setTimeout(start, 150); } catch (e) { } return; } if (!$('st').className) status('Paused. Press 🎤 to speak more.'); };
     try { rec.start(); on = true; ui(); status('Listening… speak now.'); } catch (e) { status('Press 🎤 to start.'); }
   }
   function stop() { if (rec) { try { rec.stop(); } catch (e) { } } on = false; ui(); }
   function send(cancel) {
     if (sent) return; sent = true; stop();
-    var msg = cancel ? { tm: 'dictation-cancel' } : { tm: 'dictation', text: $('txt').value, lang: lang };
+    var msg = live ? { tm: 'dictation-end' } : cancel ? { tm: 'dictation-cancel' } : { tm: 'dictation', text: $('txt').value, lang: lang };
     try { if (window.opener) window.opener.postMessage(msg, '*'); } catch (e) { }
     setTimeout(function () { window.close(); }, 60); setTimeout(function () { window.close(); }, 400);
   }
@@ -94,7 +101,8 @@
   });
   window.addEventListener('message', function (e) { if (e.data && e.data.tm === 'finish') send(false); });
   try { if (window.opener) window.opener.postMessage({ tm: 'mic-ready' }, '*'); } catch (e) { }   // 2.2.0: tells the app the voice page is there
-  window.addEventListener('beforeunload', function () { if (!sent) { try { if (window.opener) window.opener.postMessage({ tm: 'dictation-cancel' }, '*'); } catch (e) { } } });
+  window.addEventListener('beforeunload', function () { if (!sent) { try { if (window.opener) window.opener.postMessage({ tm: live ? 'dictation-end' : 'dictation-cancel' }, '*'); } catch (e) { } } });
+  if (live) $('hint').textContent = '';
   start();
 })();
 </script>
